@@ -1646,8 +1646,8 @@ function buildBrowserFormFields(browser = null) {
       <div class="field-group">
         <label for="bf-display-mode">Viewer Streaming Engine</label>
         <select id="bf-display-mode">
-          <option value="desktop_novnc" ${b.display_mode !== 'cdp_stream' ? 'selected' : ''}>Real Chromium GUI (X11 + noVNC)</option>
-          <option value="cdp_stream" ${b.display_mode === 'cdp_stream' ? 'selected' : ''}>Headless CDP Stream (Fallback)</option>
+          <option value="desktop_novnc" selected>Real Chromium GUI (X11 + noVNC Desktop)</option>
+          ${state.detectedInfo?.capabilities?.desktopNovncSupported === false ? '<option value="cdp_stream">CDP Stream (Non-X11 Host Fallback)</option>' : ''}
         </select>
       </div>
       <div class="field-group">

@@ -153,7 +153,9 @@ function configureChromiumPreferences(paths) {
   };
   prefs.browser = {
     ...(prefs.browser || {}),
-    show_home_button: true
+    show_home_button: true,
+    has_seen_welcome_page: true,
+    check_default_browser: false
   };
   prefs.bookmark_bar = {
     ...(prefs.bookmark_bar || {}),
@@ -323,7 +325,7 @@ export class DesktopBrowserSession {
       ];
 
       if (process.env.CHROMIUM_NO_SANDBOX === 'true' || (typeof process.getuid === 'function' && process.getuid() === 0)) {
-        chromeArgs.push('--no-sandbox', '--disable-setuid-sandbox');
+        chromeArgs.push('--no-sandbox');
       }
       if (this.browser.user_agent && this.browser.user_agent.trim()) {
         chromeArgs.push(`--user-agent=${this.browser.user_agent.trim()}`);

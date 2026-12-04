@@ -5,6 +5,17 @@ import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 
 function commandExists(cmd) {
+  for (const dir of ['/usr/bin', '/bin', '/usr/local/bin']) {
+    const candidate = `${dir}/${cmd}`;
+    try {
+      if (fs.existsSync(candidate)) {
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return true;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
   try {
     const out = execFileSync('which', [cmd], { encoding: 'utf8', timeout: 2000 }).trim();
     return Boolean(out);

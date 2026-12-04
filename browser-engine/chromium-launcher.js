@@ -88,7 +88,7 @@ export async function launchIsolatedChromium(browser, paths) {
   // Docker runs as non-root `ghost` user; enable --no-sandbox when running as root
   // or in managed cloud containers (e.g., Render) where user namespaces are restricted.
   if (process.env.CHROMIUM_NO_SANDBOX === 'true' || (typeof process.getuid === 'function' && process.getuid() === 0)) {
-    args.push('--no-sandbox', '--disable-setuid-sandbox');
+    args.push('--no-sandbox');
   }
 
   const proxy = validateProxyConfig(browser);

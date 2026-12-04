@@ -115,12 +115,7 @@ export class BrowserManager {
       }
     }
 
-    const requestedDisplayMode =
-      payload.display_mode === 'cdp_stream'
-        ? 'cdp_stream'
-        : caps.desktopNovncSupported
-        ? 'desktop_novnc'
-        : 'cdp_stream';
+    const requestedDisplayMode = caps.desktopNovncSupported ? 'desktop_novnc' : 'cdp_stream';
 
     const browserInput = {
       id,
@@ -210,7 +205,7 @@ export class BrowserManager {
       profileManager.cleanStaleLocks(browserId);
 
       const caps = getDisplayCapabilities();
-      const useDesktopNoVnc = browser.display_mode !== 'cdp_stream' && caps.desktopNovncSupported;
+      const useDesktopNoVnc = caps.desktopNovncSupported;
 
       if (useDesktopNoVnc) {
         const desktopSession = new DesktopBrowserSession({
@@ -365,7 +360,8 @@ export class BrowserManager {
       }
     }
     if (patch.display_mode === 'desktop_novnc' || patch.display_mode === 'cdp_stream') {
-      updates.display_mode = patch.display_mode;
+      const caps = getDisplayCapabilities();
+      updates.display_mode = caps.desktopNovncSupported ? 'desktop_novnc' : patch.display_mode;
     }
     if (patch.resolution !== undefined || patch.screen_width !== undefined || patch.screen_height !== undefined) {
       Object.assign(updates, this.#parseResolution(patch.resolution, patch.screen_width, patch.screen_height));
