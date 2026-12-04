@@ -37,6 +37,60 @@ export async function apiRequest(url, options = {}) {
   return data;
 }
 
+export function apiUploadWithProgress(url, formData, { onProgress, onRegisterCancel } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    if (authToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
+    }
+    if (csrfToken) {
+      xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+    }
+
+    onRegisterCancel?.(() => {
+      try {
+        xhr.abort();
+      } catch {
+        // Ignore
+      }
+    });
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && typeof onProgress === 'function') {
+        onProgress({
+          loaded: e.loaded,
+          total: e.total,
+          percent: Math.min(100, Math.round((e.loaded / (e.total || 1)) * 100))
+        });
+      }
+    };
+
+    xhr.onload = () => {
+      let data = {};
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+      } catch {
+        data = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+      } else {
+        reject(new Error(data?.error || `Upload failed (${xhr.status})`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error during file upload.'));
+    xhr.onabort = () => {
+      const err = new Error('Upload cancelled.');
+      err.aborted = true;
+      reject(err);
+    };
+
+    xhr.send(formData);
+  });
+}
+
 export async function apiDownloadFile(url, fallbackFilename) {
   const headers = new Headers();
   if (authToken) headers.set('Authorization', `Bearer ${authToken}`);

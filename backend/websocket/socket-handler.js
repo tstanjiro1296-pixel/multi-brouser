@@ -24,6 +24,36 @@ export function registerSocketHandlers(io) {
       return session;
     }
 
+    socket.on('viewer:observe', async ({ browserId }, ack) => {
+      try {
+        const session = authorizeSession(browserId);
+        const room = session.getRoomName();
+        await socket.join(room);
+        ack?.({
+          ok: true,
+          pendingFileChooser: session.getPendingFileChooserState?.() || { active: false, multiple: false }
+        });
+      } catch (err) {
+        ack?.({ ok: false, error: err.message });
+      }
+    });
+
+    socket.on('viewer:unobserve', async ({ browserId }) => {
+      const session = browserManager.getSession(browserId);
+      if (session) {
+        await socket.leave(session.getRoomName());
+      }
+    });
+
+    socket.on('viewer:filechooser:cancel', ({ browserId }) => {
+      try {
+        const session = authorizeSession(browserId);
+        session.clearPendingFileChooser?.();
+      } catch {
+        // Ignore stale cancel
+      }
+    });
+
     socket.on('viewer:join', async ({ browserId }, ack) => {
       try {
         const session = authorizeSession(browserId);
@@ -35,6 +65,7 @@ export function registerSocketHandlers(io) {
           ok: true,
           tabs: session.getTabsSummary(),
           activeTabId: session.activeTabId,
+          pendingFileChooser: session.getPendingFileChooserState?.() || { active: false, multiple: false },
           viewport: {
             width: session.browser.screen_width,
             height: session.browser.screen_height

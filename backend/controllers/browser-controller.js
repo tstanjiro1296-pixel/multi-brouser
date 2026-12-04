@@ -361,6 +361,7 @@ export async function restoreBrowserProfile(req, res) {
 }
 
 export async function uploadFileToBrowser(req, res) {
+  const tempFiles = Array.isArray(req.files) ? req.files : [];
   try {
     const browser = browserManager.getBrowserForUser(req.params.id, req.user);
     if (!browser) return res.status(404).json({ error: 'Browser instance not found.' });
@@ -369,33 +370,169 @@ export async function uploadFileToBrowser(req, res) {
     if (!session) {
       return res.status(400).json({ error: 'Browser instance must be running to upload files.' });
     }
-    if (!req.files || req.files.length === 0) {
+    if (tempFiles.length === 0) {
       return res.status(400).json({ error: 'No files uploaded.' });
     }
 
-    if (session.mode === 'desktop_novnc') {
-      const paths = profileManager.getPaths(browser.id);
-      const savedNames = [];
-      for (const file of req.files) {
-        const cleanName = path.basename(file.originalname || 'upload').replace(/[^a-zA-Z0-9._-]/g, '_');
-        const dest = path.resolve(paths.downloads, cleanName);
-        if (dest.startsWith(paths.downloads + path.sep)) {
-          fs.copyFileSync(file.path, dest);
-          savedNames.push(dest);
-        }
-        fs.rmSync(file.path, { force: true });
-      }
-      return res.json({
-        ok: true,
-        count: savedNames.length,
-        destinationDir: paths.downloads,
-        files: savedNames
-      });
+    profileManager.cleanupStaleUploads(browser.id);
+
+    const stored = [];
+    for (const file of tempFiles) {
+      const record = profileManager.validateAndStoreUpload(
+        browser.id,
+        file.path,
+        file.originalname,
+        file.mimetype
+      );
+      stored.push(record);
     }
 
-    const filePaths = req.files.map((f) => f.path);
-    await session.satisfyFileChooser(filePaths);
-    return res.json({ ok: true, count: filePaths.length });
+    const diskPaths = stored.map((s) => s.diskPath);
+    const mode = String(req.body?.mode || 'auto').toLowerCase();
+    const dropCoords = {
+      ratioX: req.body?.ratioX !== undefined ? Number(req.body.ratioX) : undefined,
+      ratioY: req.body?.ratioY !== undefined ? Number(req.body.ratioY) : undefined,
+      desktopWidth: browser.screen_width,
+      desktopHeight: browser.screen_height
+    };
+
+    let appliedMethod = 'staged';
+    if (mode === 'filechooser' || (mode === 'auto' && session.pendingFileChooser)) {
+      await session.satisfyFileChooser(diskPaths);
+      appliedMethod = 'filechooser';
+    } else if (mode === 'drop') {
+      if (session.pendingFileChooser) {
+        await session.satisfyFileChooser(diskPaths);
+        appliedMethod = 'filechooser';
+      } else {
+        await session.injectDragDropFiles(diskPaths, dropCoords);
+        appliedMethod = 'dragdrop';
+      }
+    }
+
+    const publicFiles = stored.map(({ batchId, filename, originalName, extension, mimeType, sizeBytes, uploadedAt }) => ({
+      batchId,
+      filename,
+      originalName,
+      extension,
+      mimeType,
+      sizeBytes,
+      uploadedAt
+    }));
+    const recentFiles = profileManager.listUploadedFiles(browser.id);
+    const pendingFileChooser = session.getPendingFileChooserState?.() || { active: false, multiple: false };
+
+    session.io?.to(session.getRoomName()).emit('viewer:uploads', {
+      browserId: browser.id,
+      recentFiles
+    });
+
+    db.addAuditLog({
+      userId: req.user.id,
+      browserId: browser.id,
+      action: 'browser.upload',
+      details: `Uploaded ${publicFiles.length} file(s) to ${browser.name} (${appliedMethod})`
+    });
+
+    return res.json({
+      ok: true,
+      count: publicFiles.length,
+      appliedMethod,
+      files: publicFiles,
+      recentFiles,
+      pendingFileChooser
+    });
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message });
+  } finally {
+    for (const file of tempFiles) {
+      if (file?.path && fs.existsSync(file.path)) {
+        fs.rmSync(file.path, { force: true });
+      }
+    }
+  }
+}
+
+export function listBrowserUploads(req, res) {
+  try {
+    const browser = browserManager.getBrowserForUser(req.params.id, req.user);
+    if (!browser) return res.status(404).json({ error: 'Browser instance not found.' });
+    const session = browserManager.getSession(browser.id);
+    profileManager.cleanupStaleUploads(browser.id);
+    return res.json({
+      recentFiles: profileManager.listUploadedFiles(browser.id),
+      pendingFileChooser: session?.getPendingFileChooserState?.() || { active: false, multiple: false }
+    });
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+}
+
+export async function applyBrowserUpload(req, res) {
+  try {
+    const browser = browserManager.getBrowserForUser(req.params.id, req.user);
+    if (!browser) return res.status(404).json({ error: 'Browser instance not found.' });
+    const session = browserManager.getSession(browser.id);
+    if (!session) {
+      return res.status(400).json({ error: 'Browser instance must be running.' });
+    }
+
+    const requested = Array.isArray(req.body?.files) ? req.body.files : [];
+    if (requested.length === 0) {
+      return res.status(400).json({ error: 'Select at least one uploaded file.' });
+    }
+
+    const diskPaths = requested.map((item) =>
+      profileManager.resolveUploadedFilePath(browser.id, String(item.batchId || ''), String(item.filename || ''))
+    );
+
+    const mode = String(req.body?.mode || 'auto').toLowerCase();
+    let appliedMethod = 'filechooser';
+    if (mode === 'drop' && !session.pendingFileChooser) {
+      await session.injectDragDropFiles(diskPaths, {
+        ratioX: req.body?.ratioX !== undefined ? Number(req.body.ratioX) : 0.5,
+        ratioY: req.body?.ratioY !== undefined ? Number(req.body.ratioY) : 0.5,
+        desktopWidth: browser.screen_width,
+        desktopHeight: browser.screen_height
+      });
+      appliedMethod = 'dragdrop';
+    } else {
+      await session.satisfyFileChooser(diskPaths);
+      appliedMethod = 'filechooser';
+    }
+
+    return res.json({
+      ok: true,
+      count: diskPaths.length,
+      appliedMethod,
+      pendingFileChooser: session.getPendingFileChooserState?.() || { active: false, multiple: false }
+    });
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+}
+
+export function deleteBrowserUploads(req, res) {
+  try {
+    const browser = browserManager.getBrowserForUser(req.params.id, req.user);
+    if (!browser) return res.status(404).json({ error: 'Browser instance not found.' });
+    const batchId = req.query?.batchId ? String(req.query.batchId) : req.body?.batchId ? String(req.body.batchId) : '';
+    const filename = req.query?.filename ? String(req.query.filename) : req.body?.filename ? String(req.body.filename) : '';
+
+    if (batchId && filename) {
+      profileManager.deleteUploadedFile(browser.id, batchId, filename);
+    } else {
+      profileManager.clearUploads(browser.id);
+    }
+
+    const recentFiles = profileManager.listUploadedFiles(browser.id);
+    const session = browserManager.getSession(browser.id);
+    session?.io?.to(session.getRoomName()).emit('viewer:uploads', {
+      browserId: browser.id,
+      recentFiles
+    });
+
+    return res.json({ ok: true, recentFiles });
   } catch (err) {
     return res.status(err.status || 400).json({ error: err.message });
   }

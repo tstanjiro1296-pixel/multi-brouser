@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import db from '../database/database.js';
 import { SECURITY_CONFIG } from '../config/security-config.js';
 import { findChromiumPidsForProfile } from './chromium-launcher.js';
+import profileManager from './profile-manager.js';
 
 const SPECIAL_KEYS = {
   Backspace: { keyCode: 8, code: 'Backspace' },
@@ -169,7 +170,8 @@ export class BrowserSession {
       this.pendingFileChooser = fileChooser;
       this.io.to(this.getRoomName()).emit('viewer:filechooser', {
         browserId: this.browser.id,
-        multiple: fileChooser.isMultiple()
+        multiple: fileChooser.isMultiple(),
+        pageUrl: page.url() || ''
       });
     });
 
@@ -516,13 +518,55 @@ export class BrowserSession {
     await tab.cdp.send('Input.insertText', { text }).catch(() => {});
   }
 
+  getPendingFileChooserState() {
+    return {
+      active: Boolean(this.pendingFileChooser),
+      multiple: this.pendingFileChooser ? Boolean(this.pendingFileChooser.isMultiple()) : false,
+      pageUrl: ''
+    };
+  }
+
+  clearPendingFileChooser() {
+    this.pendingFileChooser = null;
+  }
+
   async satisfyFileChooser(filePaths) {
     if (!this.pendingFileChooser) {
-      throw new Error('No file upload dialog is currently open in the browser.');
+      throw new Error('No file upload dialog is currently open in the browser. Click an upload/file button on the website first or drag-and-drop files onto the viewer.');
     }
     const chooser = this.pendingFileChooser;
+    const isMultiple = chooser.isMultiple();
+    const filesToSet = isMultiple ? filePaths : [filePaths[0]];
     this.pendingFileChooser = null;
-    await chooser.setFiles(filePaths);
+    await chooser.setFiles(filesToSet);
+    this.touchActivity();
+    this.io.to(this.getRoomName()).emit('viewer:filechooser:resolved', {
+      browserId: this.browser.id,
+      count: filesToSet.length
+    });
+    return { appliedCount: filesToSet.length, multiple: isMultiple };
+  }
+
+  async injectDragDropFiles(filePaths, dropCoords = {}) {
+    const tab = this.getActiveTab();
+    if (!tab) throw new Error('No active browser tab available.');
+    const width = Number(this.browser.screen_width) || 1920;
+    const height = Number(this.browser.screen_height) || 1080;
+    const vx =
+      dropCoords.ratioX !== undefined
+        ? Math.max(4, Math.min(width - 4, Math.round(Number(dropCoords.ratioX) * width)))
+        : Math.round(width / 2);
+    const vy =
+      dropCoords.ratioY !== undefined
+        ? Math.max(4, Math.min(height - 4, Math.round(Number(dropCoords.ratioY) * height)))
+        : Math.round(height / 2);
+
+    const dragData = { items: [], files: filePaths, dragOperationsMask: 1 };
+    await tab.cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', x: vx, y: vy, data: dragData });
+    await tab.cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x: vx, y: vy, data: dragData });
+    await tab.cdp.send('Input.dispatchDragEvent', { type: 'drop', x: vx, y: vy, data: dragData });
+    this.touchActivity();
+    return { appliedCount: filePaths.length, x: vx, y: vy };
   }
 
   async getCookies() {
@@ -536,11 +580,17 @@ export class BrowserSession {
 
   async close() {
     this.closing = true;
+    this.pendingFileChooser = null;
     await this.stopScreencast();
     try {
       await this.context.close();
     } catch {
       // Context may already be closed
+    }
+    try {
+      profileManager.clearUploads(this.browser.id);
+    } catch {
+      // Ignore
     }
   }
 }

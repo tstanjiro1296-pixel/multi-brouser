@@ -65,9 +65,10 @@ async function bootstrap() {
   // Central error handler (including multer upload size errors)
   app.use((err, _req, res, _next) => {
     const status = err.status || (err.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
+    const maxMb = Math.round((Number(process.env.MAX_UPLOAD_MB) || 250));
     const message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'Uploaded file exceeds the maximum allowed size.'
+        ? `Uploaded file exceeds the maximum allowed size (${maxMb} MB).`
         : err.message || 'Internal server error';
     res.status(status).json({ error: message });
   });

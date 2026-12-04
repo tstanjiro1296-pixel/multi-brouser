@@ -214,7 +214,10 @@
                 <button type="submit" class="btn btn-secondary btn-xs">Send Clipboard</button>
               </form>
               <button id="desktop-fit-btn" type="button" class="btn btn-secondary btn-xs">Fit: On</button>
-              <button id="desktop-upload-btn" type="button" class="btn btn-secondary btn-xs">Stage Upload File</button>
+              <button id="desktop-upload-btn" type="button" class="btn btn-primary btn-xs">Upload Files</button>
+              <button id="desktop-files-drawer-btn" type="button" class="btn btn-secondary btn-xs">
+                Files <span id="desktop-files-count" class="badge-count hidden">0</span>
+              </button>
               <button id="desktop-fullscreen-btn" type="button" class="btn btn-secondary btn-xs">Fullscreen</button>
               <button id="desktop-stop-btn" type="button" class="btn btn-danger btn-xs">Stop Browser</button>
               <button id="desktop-close-btn" type="button" class="btn btn-secondary btn-xs">Close Viewer</button>
@@ -262,7 +265,10 @@
                   <span id="viewer-zoom-label" class="zoom-label tabular">100%</span>
                   <button id="viewer-zoom-in-btn" type="button" class="btn-tool" title="Zoom In">+</button>
                 </div>
-                <button id="viewer-upload-btn" type="button" class="btn btn-secondary btn-xs">Upload File</button>
+                <button id="viewer-upload-btn" type="button" class="btn btn-primary btn-xs">Upload Files</button>
+                <button id="viewer-files-drawer-btn" type="button" class="btn btn-secondary btn-xs">
+                  Files <span id="viewer-files-count" class="badge-count hidden">0</span>
+                </button>
                 <button id="viewer-fullscreen-btn" type="button" class="btn btn-secondary btn-xs">Fullscreen</button>
               </div>
             </div>
@@ -270,22 +276,91 @@
 
           <div id="viewer-notice-bar" class="viewer-notice hidden"></div>
 
-          <!-- Real Graphical Desktop noVNC Stage -->
-          <div id="viewer-novnc-stage" class="viewer-novnc-stage hidden">
-            <div id="novnc-screen" class="novnc-screen"></div>
-            <div id="novnc-waiting-overlay" class="viewer-waiting">
-              <div class="spinner"></div>
-              <p>Connecting noVNC to real X11 Chromium desktop...</p>
+          <!-- Active Website File Chooser Prompt Banner -->
+          <div id="viewer-filechooser-banner" class="viewer-filechooser-banner hidden" role="status">
+            <div class="fc-banner-info">
+              <span class="fc-dot"></span>
+              <span id="fc-banner-text">Remote website is waiting for file selection.</span>
+            </div>
+            <div class="fc-banner-actions">
+              <button id="fc-select-files-btn" type="button" class="btn btn-primary btn-xs">Select Files from Computer</button>
+              <button id="fc-open-recent-btn" type="button" class="btn btn-secondary btn-xs">Recent Uploads</button>
+              <button id="fc-cancel-btn" type="button" class="btn btn-ghost btn-xs">Dismiss</button>
             </div>
           </div>
 
-          <!-- CDP Canvas Fallback Stage -->
-          <div id="viewer-canvas-stage" class="viewer-stage hidden">
-            <canvas id="viewer-canvas" tabindex="0"></canvas>
-            <div id="viewer-waiting-overlay" class="viewer-waiting">
-              <div class="spinner"></div>
-              <p>Establishing encrypted frame stream from Chromium...</p>
+          <div class="viewer-workspace-body">
+            <div id="viewer-stage-container" class="viewer-stage-container">
+              <!-- Real Graphical Desktop noVNC Stage -->
+              <div id="viewer-novnc-stage" class="viewer-novnc-stage hidden">
+                <div id="novnc-screen" class="novnc-screen"></div>
+                <div id="novnc-waiting-overlay" class="viewer-waiting">
+                  <div class="spinner"></div>
+                  <p>Connecting noVNC to real X11 Chromium desktop...</p>
+                </div>
+              </div>
+
+              <!-- CDP Canvas Fallback Stage -->
+              <div id="viewer-canvas-stage" class="viewer-stage hidden">
+                <canvas id="viewer-canvas" tabindex="0"></canvas>
+                <div id="viewer-waiting-overlay" class="viewer-waiting">
+                  <div class="spinner"></div>
+                  <p>Establishing encrypted frame stream from Chromium...</p>
+                </div>
+              </div>
+
+              <!-- Drag-and-Drop Overlay -->
+              <div id="viewer-drop-overlay" class="viewer-drop-overlay hidden">
+                <div class="drop-overlay-card">
+                  <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M12 16V4m0 0l-4 4m4-4l4 4"/>
+                    <rect x="3" y="15" width="18" height="6" rx="2"/>
+                  </svg>
+                  <h4>Drop Files to Upload into Chromium</h4>
+                  <p>Files are transferred securely to this isolated browser instance and dropped directly onto the active page.</p>
+                </div>
+              </div>
             </div>
+
+            <!-- File Transfer & Recent Uploaded Files Drawer -->
+            <aside id="viewer-upload-drawer" class="viewer-upload-drawer hidden" aria-label="File Transfer Manager">
+              <div class="drawer-header">
+                <div>
+                  <h4>File Transfer</h4>
+                  <p id="drawer-browser-label" class="drawer-subtitle">Isolated instance uploads</p>
+                </div>
+                <button id="drawer-close-btn" type="button" class="btn-icon" aria-label="Close Drawer">×</button>
+              </div>
+
+              <div class="drawer-actions">
+                <button id="drawer-upload-select-btn" type="button" class="btn btn-primary btn-sm btn-block">
+                  Select &amp; Upload Files
+                </button>
+                <p class="drawer-hint">Supports all file types (any extension or no extension) via multi-select or drag-and-drop.</p>
+              </div>
+
+              <div id="upload-progress-card" class="upload-progress-card hidden">
+                <div class="upload-progress-top">
+                  <span id="upload-progress-label" class="upload-progress-label">Uploading...</span>
+                  <span id="upload-progress-pct" class="tabular">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="upload-progress-bar" class="progress-fill" style="width: 0%"></div>
+                </div>
+                <div class="upload-progress-bottom">
+                  <span id="upload-progress-bytes" class="muted-text">0 KB / 0 KB</span>
+                  <button id="upload-cancel-btn" type="button" class="btn btn-danger btn-xs">Cancel Upload</button>
+                </div>
+              </div>
+
+              <div id="upload-status-alert" class="inline-alert hidden" role="status"></div>
+
+              <div class="drawer-section-header">
+                <span>Recent Uploaded Files</span>
+                <button id="drawer-clear-uploads-btn" type="button" class="btn btn-ghost btn-xs">Clear All</button>
+              </div>
+              <div id="recent-uploads-list" class="recent-uploads-list"></div>
+            </aside>
           </div>
 
           <input id="viewer-file-input" type="file" multiple class="hidden" />

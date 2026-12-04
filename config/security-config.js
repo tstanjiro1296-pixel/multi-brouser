@@ -12,8 +12,9 @@ export const SECURITY_CONFIG = {
   sessionTtlMs: 24 * 60 * 60 * 1000, // 24 hours
   scryptKeyLen: 64,
   scryptCost: 16384,
-  maxUploadBytes: (Number(process.env.MAX_UPLOAD_MB) || 25) * 1024 * 1024,
-  maxDownloadBytes: (Number(process.env.MAX_DOWNLOAD_MB) || 100) * 1024 * 1024,
+  maxUploadBytes: (Number(process.env.MAX_UPLOAD_MB) || 250) * 1024 * 1024,
+  maxUploadFilesPerRequest: 20,
+  uploadRetentionMs: 60 * 60 * 1000, // 1 hour max retention for session uploads
   blockedDownloadExtensions: new Set([
     '.exe', '.bat', '.cmd', '.msi', '.scr', '.pif', '.vbs', '.vbe', '.ps1', '.com', '.dll', '.sh'
   ]),

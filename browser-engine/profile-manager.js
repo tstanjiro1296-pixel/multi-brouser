@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import AdmZip from 'adm-zip';
 import { BACKUPS_DIR, DATA_DIR, PROFILES_DIR, UPLOADS_DIR } from '../config/browser-config.js';
 import { SECURITY_CONFIG } from '../config/security-config.js';
@@ -43,6 +44,7 @@ export class ProfileManager {
       root,
       profile: path.join(root, 'profile'),
       downloads: path.join(root, 'downloads'),
+      uploads: path.join(root, 'uploads'),
       cache: path.join(root, 'cache'),
       metadata: path.join(root, 'metadata.json')
     };
@@ -53,6 +55,7 @@ export class ProfileManager {
     const paths = this.getPaths(browser.id);
     fs.mkdirSync(paths.profile, { recursive: true });
     fs.mkdirSync(paths.downloads, { recursive: true });
+    fs.mkdirSync(paths.uploads, { recursive: true });
     fs.mkdirSync(paths.cache, { recursive: true });
     this.writeMetadata(browser);
     return paths;
@@ -228,6 +231,157 @@ export class ProfileManager {
       }
     }
     return results;
+  }
+
+  sanitizeUploadFilename(originalName) {
+    const raw = String(originalName || '').replace(/[\0\r\n]/g, '').trim();
+    const base = path.basename(raw.replace(/\\/g, '/'));
+    const cleaned = base
+      .replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_')
+      .replace(/\.{2,}/g, '.')
+      .trim();
+    if (!cleaned || cleaned === '.' || cleaned === '..') {
+      return `upload-${Date.now()}`;
+    }
+    return cleaned.slice(0, 180);
+  }
+
+  extractFileExtension(filename) {
+    const base = path.basename(String(filename || ''));
+    const idx = base.lastIndexOf('.');
+    if (idx <= 0 || idx === base.length - 1) return '';
+    return base.slice(idx).toLowerCase();
+  }
+
+  validateAndStoreUpload(browserId, tempFilePath, originalName, mimeType = 'application/octet-stream') {
+    const paths = this.getPaths(browserId);
+    fs.mkdirSync(paths.uploads, { recursive: true });
+
+    const safeName = this.sanitizeUploadFilename(originalName);
+    const ext = this.extractFileExtension(safeName);
+    const normalizedMime = String(mimeType || 'application/octet-stream').toLowerCase().split(';')[0].trim();
+
+    const stat = fs.statSync(tempFilePath);
+    if (!stat.isFile()) {
+      throw new Error('Uploaded item is not a valid file.');
+    }
+    if (stat.size > SECURITY_CONFIG.maxUploadBytes) {
+      throw new Error(
+        `File "${safeName}" exceeds maximum upload limit (${Math.round(SECURITY_CONFIG.maxUploadBytes / (1024 * 1024))} MB).`
+      );
+    }
+
+    const batchId = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+    const batchDir = path.resolve(paths.uploads, batchId);
+    if (!batchDir.startsWith(paths.uploads + path.sep)) {
+      throw new Error('Invalid upload storage directory.');
+    }
+    fs.mkdirSync(batchDir, { recursive: true });
+
+    const destPath = path.resolve(batchDir, safeName);
+    if (!destPath.startsWith(batchDir + path.sep)) {
+      throw new Error('Path traversal rejected for uploaded file.');
+    }
+
+    // Stream/copy binary bytes identically and enforce non-executable file mode (0644)
+    fs.copyFileSync(tempFilePath, destPath);
+    fs.chmodSync(destPath, 0o644);
+
+    return {
+      batchId,
+      filename: safeName,
+      originalName: path.basename(String(originalName || safeName).replace(/[\0\r\n]/g, '')),
+      extension: ext,
+      mimeType: normalizedMime,
+      sizeBytes: stat.size,
+      uploadedAt: new Date().toISOString(),
+      diskPath: destPath
+    };
+  }
+
+  listUploadedFiles(browserId) {
+    const paths = this.getPaths(browserId);
+    if (!fs.existsSync(paths.uploads)) return [];
+    const items = [];
+    for (const batchEntry of fs.readdirSync(paths.uploads, { withFileTypes: true })) {
+      if (!batchEntry.isDirectory() || batchEntry.isSymbolicLink()) continue;
+      const batchDir = path.resolve(paths.uploads, batchEntry.name);
+      if (!batchDir.startsWith(paths.uploads + path.sep)) continue;
+      for (const fileEntry of fs.readdirSync(batchDir, { withFileTypes: true })) {
+        if (!fileEntry.isFile() || fileEntry.isSymbolicLink()) continue;
+        const full = path.resolve(batchDir, fileEntry.name);
+        try {
+          const st = fs.statSync(full);
+          items.push({
+            batchId: batchEntry.name,
+            filename: fileEntry.name,
+            extension: this.extractFileExtension(fileEntry.name),
+            sizeBytes: st.size,
+            uploadedAt: st.mtime.toISOString()
+          });
+        } catch {
+          // Ignore transient
+        }
+      }
+    }
+    return items.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+  }
+
+  resolveUploadedFilePath(browserId, batchId, filename) {
+    const paths = this.getPaths(browserId);
+    if (!batchId || !filename || !/^[a-zA-Z0-9_-]+$/.test(batchId)) {
+      throw new Error('Invalid upload identifier.');
+    }
+    const cleanFile = path.basename(String(filename));
+    const batchDir = path.resolve(paths.uploads, batchId);
+    const resolved = path.resolve(batchDir, cleanFile);
+    if (!batchDir.startsWith(paths.uploads + path.sep) || !resolved.startsWith(batchDir + path.sep)) {
+      throw new Error('Path traversal rejected.');
+    }
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      throw new Error(`Uploaded file "${cleanFile}" no longer exists.`);
+    }
+    return resolved;
+  }
+
+  deleteUploadedFile(browserId, batchId, filename) {
+    const target = this.resolveUploadedFilePath(browserId, batchId, filename);
+    fs.rmSync(target, { force: true });
+    const batchDir = path.dirname(target);
+    try {
+      if (fs.readdirSync(batchDir).length === 0) {
+        fs.rmSync(batchDir, { recursive: true, force: true });
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  clearUploads(browserId) {
+    const paths = this.getPaths(browserId);
+    if (fs.existsSync(paths.uploads)) {
+      fs.rmSync(paths.uploads, { recursive: true, force: true });
+    }
+    fs.mkdirSync(paths.uploads, { recursive: true });
+  }
+
+  cleanupStaleUploads(browserId, maxAgeMs = SECURITY_CONFIG.uploadRetentionMs) {
+    const paths = this.getPaths(browserId);
+    if (!fs.existsSync(paths.uploads)) return;
+    const cutoff = Date.now() - maxAgeMs;
+    for (const batchEntry of fs.readdirSync(paths.uploads, { withFileTypes: true })) {
+      if (!batchEntry.isDirectory() || batchEntry.isSymbolicLink()) continue;
+      const batchDir = path.resolve(paths.uploads, batchEntry.name);
+      if (!batchDir.startsWith(paths.uploads + path.sep)) continue;
+      try {
+        const st = fs.statSync(batchDir);
+        if (st.mtimeMs < cutoff) {
+          fs.rmSync(batchDir, { recursive: true, force: true });
+        }
+      } catch {
+        // Ignore
+      }
+    }
   }
 
   clearCache(browserId) {

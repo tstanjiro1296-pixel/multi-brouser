@@ -6,11 +6,13 @@ import multer from 'multer';
 import { UPLOADS_DIR } from '../../config/browser-config.js';
 import { SECURITY_CONFIG } from '../../config/security-config.js';
 import {
+  applyBrowserUpload,
   backupBrowserProfile,
   clearBrowserStorage,
   createBrowser,
   createVncTicket,
   deleteBrowser,
+  deleteBrowserUploads,
   detectBrowsers,
   duplicateBrowser,
   exportBrowserProfile,
@@ -18,6 +20,7 @@ import {
   getBrowserStorage,
   importBrowser,
   importProfileIntoExistingBrowser,
+  listBrowserUploads,
   listBrowsers,
   restartBrowser,
   restoreBrowserProfile,
@@ -33,14 +36,17 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
   filename: (_req, file, cb) => {
-    const clean = path.basename(file.originalname || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const clean = path.basename(file.originalname || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 150);
     cb(null, `${crypto.randomUUID()}-${clean}`);
   }
 });
 
 const upload = multer({
   storage,
-  limits: { fileSize: SECURITY_CONFIG.maxUploadBytes }
+  limits: {
+    fileSize: SECURITY_CONFIG.maxUploadBytes,
+    files: SECURITY_CONFIG.maxUploadFilesPerRequest || 20
+  }
 });
 
 const router = Router();
@@ -68,6 +74,9 @@ router.post('/:id/storage/clear', clearBrowserStorage);
 router.post('/:id/backup', backupBrowserProfile);
 router.get('/:id/export', exportBrowserProfile);
 router.post('/:id/restore', upload.single('archive'), restoreBrowserProfile);
-router.post('/:id/upload', upload.array('files', 5), uploadFileToBrowser);
+router.post('/:id/upload', upload.array('files', SECURITY_CONFIG.maxUploadFilesPerRequest || 20), uploadFileToBrowser);
+router.get('/:id/uploads', listBrowserUploads);
+router.post('/:id/uploads/apply', applyBrowserUpload);
+router.delete('/:id/uploads', deleteBrowserUploads);
 
 export default router;
