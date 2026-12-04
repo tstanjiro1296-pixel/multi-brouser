@@ -1,0 +1,36 @@
+services:
+  ghost-multibrowser:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ghost-multibrowser-cloud
+    restart: unless-stopped
+    init: true
+    shm_size: "2gb"
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+      SQLITE_PATH: /app/database/ghost.db
+      SESSION_SECRET: ${SESSION_SECRET:-change-this-to-a-long-random-secret-string}
+      DEFAULT_MAX_BROWSERS: ${DEFAULT_MAX_BROWSERS:-6}
+      DEFAULT_MAX_RAM_MB: ${DEFAULT_MAX_RAM_MB:-1024}
+      DEFAULT_MAX_CPU_PERCENT: ${DEFAULT_MAX_CPU_PERCENT:-80}
+      DEFAULT_IDLE_TIMEOUT_MIN: ${DEFAULT_IDLE_TIMEOUT_MIN:-60}
+    volumes:
+      - ghost_profiles_data:/data
+      - ghost_db_data:/app/database
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 6G
+    security_opt:
+      - seccomp:unconfined
+
+volumes:
+  ghost_profiles_data:
+  ghost_db_data:

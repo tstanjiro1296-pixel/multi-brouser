@@ -1,0 +1,6 @@
+{
+  "name": "Ghost MultiBrowser Cloud",
+  "description": "Production multi-instance cloud Chromium browser management platform with isolated persistent profiles, live remote browser streaming, resource governance, and storage management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
