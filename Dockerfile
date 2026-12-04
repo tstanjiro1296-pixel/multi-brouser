@@ -4,52 +4,41 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
     DATA_DIR=/data \
-    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    CHROMIUM_NO_SANDBOX=true
 
 WORKDIR /app
 
-# Install Chromium runtime dependencies and tini for clean child process reaping
+# Install X11 / noVNC desktop stack, native build fallback tools, and tini
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    fonts-liberation \
-    libasound2 \
-    libatk-bridge2.0-0 \
-    libatk1.0-0 \
-    libatspi2.0-0 \
-    libcups2 \
-    libdbus-1-3 \
-    libdrm2 \
-    libgbm1 \
-    libgtk-3-0 \
-    libnspr4 \
-    libnss3 \
-    libpango-1.0-0 \
-    libx11-6 \
-    libx11-xcb1 \
-    libxcb1 \
-    libxcomposite1 \
-    libxdamage1 \
-    libxext6 \
-    libxfixes3 \
-    libxkbcommon0 \
-    libxrandr2 \
-    xdg-utils \
+    python3 \
+    make \
+    g++ \
     xvfb \
     x11vnc \
     openbox \
     dbus-x11 \
+    procps \
     tini \
     && rm -rf /var/lib/apt/lists/*
 
-# Create non-root user so Chromium never runs as root
+# Create non-root user so browser processes and web server never run as root
 RUN groupadd -g 1001 ghost && useradd -u 1001 -g ghost -m -s /bin/bash ghost
 
-COPY package*.json ./
-RUN npm ci --omit=dev && npx playwright install chromium
+# Copy package manifests and lockfile, install production dependencies, and install Chromium with full Linux deps
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev \
+    && npx playwright install --with-deps chromium \
+    && apt-get purge -y --auto-remove python3 make g++ \
+    && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/*
 
+# Copy application source
 COPY . .
 
-RUN mkdir -p /data/profiles /data/backups /data/downloads /data/uploads /app/database \
+# Prepare isolated storage and database directories owned by ghost user
+RUN mkdir -p /data/profiles /data/backups /data/downloads /data/uploads \
+    /app/database /app/storage/profiles /app/storage/backups /app/storage/downloads /app/storage/uploads \
     && chown -R ghost:ghost /app /data /ms-playwright
 
 USER ghost

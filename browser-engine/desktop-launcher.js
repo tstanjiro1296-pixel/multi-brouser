@@ -322,8 +322,8 @@ export class DesktopBrowserSession {
         `--lang=${this.browser.language || 'en-US'}`
       ];
 
-      if (typeof process.getuid === 'function' && process.getuid() === 0) {
-        chromeArgs.push('--no-sandbox');
+      if (process.env.CHROMIUM_NO_SANDBOX === 'true' || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+        chromeArgs.push('--no-sandbox', '--disable-setuid-sandbox');
       }
       if (this.browser.user_agent && this.browser.user_agent.trim()) {
         chromeArgs.push(`--user-agent=${this.browser.user_agent.trim()}`);

@@ -85,10 +85,10 @@ export async function launchIsolatedChromium(browser, paths) {
     `--lang=${browser.language || 'en-US'}`
   ];
 
-  // Docker runs as non-root `ghost` user with Chromium sandbox enabled.
-  // Only apply --no-sandbox when running in a root-only restricted container.
-  if (typeof process.getuid === 'function' && process.getuid() === 0) {
-    args.push('--no-sandbox');
+  // Docker runs as non-root `ghost` user; enable --no-sandbox when running as root
+  // or in managed cloud containers (e.g., Render) where user namespaces are restricted.
+  if (process.env.CHROMIUM_NO_SANDBOX === 'true' || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+    args.push('--no-sandbox', '--disable-setuid-sandbox');
   }
 
   const proxy = validateProxyConfig(browser);
