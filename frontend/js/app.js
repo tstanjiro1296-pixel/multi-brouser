@@ -545,7 +545,7 @@ function renderBrowserCard(b) {
       <div class="url-meta-block">
         <div class="url-line" title="${escapeHtml(b.current_url)}">${escapeHtml(b.current_url || 'about:blank')}</div>
         <div class="activity-line">
-          ${b.display_mode === 'desktop_novnc' ? 'Real Desktop (noVNC)' : 'CDP Stream'} · ${
+          Real Desktop (noVNC) · ${
             b.import_status === 'imported' ? 'Imported' : 'Native'
           } · Locale ${escapeHtml(b.locale)} · Last activity ${escapeHtml(formatRelativeTime(b.last_activity_at))}
         </div>
@@ -708,7 +708,7 @@ function renderImportView() {
         <h3 class="section-title">Browser Import Manager</h3>
         <p class="section-desc">
           Host: <span class="mono">${escapeHtml(det.hostPlatform)} (${escapeHtml(det.hostArch)})</span> ·
-          X11/noVNC Graphical Desktop: ${caps.desktopNovncSupported ? 'Ready (Xvfb + Openbox + x11vnc)' : 'Fallback CDP Mode'}
+          X11/noVNC Graphical Desktop: ${caps.desktopNovncSupported ? 'Ready (Xvfb + Openbox + x11vnc)' : 'Missing X11/VNC Packages'}
         </p>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
@@ -1647,7 +1647,6 @@ function buildBrowserFormFields(browser = null) {
         <label for="bf-display-mode">Viewer Streaming Engine</label>
         <select id="bf-display-mode">
           <option value="desktop_novnc" selected>Real Chromium GUI (X11 + noVNC Desktop)</option>
-          ${state.detectedInfo?.capabilities?.desktopNovncSupported === false ? '<option value="cdp_stream">CDP Stream (Non-X11 Host Fallback)</option>' : ''}
         </select>
       </div>
       <div class="field-group">

@@ -193,11 +193,11 @@
         </div>
       </div>
 
-      <!-- Real Remote Browser Viewer Workspace (noVNC Real Chromium GUI + CDP Fallback) -->
+      <!-- Real Remote Browser Viewer Workspace (X11 + noVNC Real Chromium GUI) -->
       <section id="browser-viewer-overlay" class="viewer-overlay hidden" aria-label="Remote Browser Viewer">
         <div class="viewer-shell">
-          <!-- Real Graphical Desktop noVNC Session Bar (no fake address bar/tabs) -->
-          <div id="viewer-desktop-bar" class="viewer-desktop-bar hidden">
+          <!-- Real Graphical Desktop noVNC Session Bar (Chromium renders its own real tabs, toolbar, and address bar) -->
+          <div id="viewer-desktop-bar" class="viewer-desktop-bar">
             <div class="desktop-bar-left">
               <span id="desktop-instance-name" class="viewer-name">Browser</span>
               <span class="meta-sep">·</span>
@@ -224,56 +224,6 @@
             </div>
           </div>
 
-          <!-- CDP Stream Fallback Chrome (used only on non-X11 hosts) -->
-          <div id="viewer-cdp-chrome">
-            <div class="viewer-tabstrip">
-              <div id="viewer-tabs-list" class="viewer-tabs-list"></div>
-              <button id="viewer-new-tab-btn" type="button" class="viewer-new-tab" title="New Tab">+</button>
-              <div class="viewer-instance-meta">
-                <span id="viewer-instance-name" class="viewer-name">Browser</span>
-                <span class="meta-sep">·</span>
-                <span id="viewer-conn-status" class="viewer-status">Connecting</span>
-              </div>
-              <div class="viewer-window-actions">
-                <button id="viewer-stop-browser-btn" type="button" class="btn btn-danger btn-xs">Stop</button>
-                <button id="viewer-close-btn" type="button" class="btn btn-secondary btn-xs">Close Viewer</button>
-              </div>
-            </div>
-
-            <div class="viewer-toolbar">
-              <div class="nav-controls">
-                <button id="viewer-back-btn" type="button" class="btn-tool" title="Back" aria-label="Back">←</button>
-                <button id="viewer-forward-btn" type="button" class="btn-tool" title="Forward" aria-label="Forward">→</button>
-                <button id="viewer-reload-btn" type="button" class="btn-tool" title="Reload" aria-label="Reload">↻</button>
-                <button id="viewer-home-btn" type="button" class="btn-tool" title="Home" aria-label="Home">⌂</button>
-              </div>
-
-              <form id="viewer-url-form" class="viewer-address-form">
-                <input
-                  id="viewer-url-input"
-                  type="text"
-                  class="viewer-url-input"
-                  placeholder="Enter URL (https://...) or search query"
-                  spellcheck="false"
-                />
-                <button type="submit" class="btn btn-secondary btn-xs">Go</button>
-              </form>
-
-              <div class="viewer-utility-controls">
-                <div class="zoom-controls">
-                  <button id="viewer-zoom-out-btn" type="button" class="btn-tool" title="Zoom Out">−</button>
-                  <span id="viewer-zoom-label" class="zoom-label tabular">100%</span>
-                  <button id="viewer-zoom-in-btn" type="button" class="btn-tool" title="Zoom In">+</button>
-                </div>
-                <button id="viewer-upload-btn" type="button" class="btn btn-primary btn-xs">Upload Files</button>
-                <button id="viewer-files-drawer-btn" type="button" class="btn btn-secondary btn-xs">
-                  Files <span id="viewer-files-count" class="badge-count hidden">0</span>
-                </button>
-                <button id="viewer-fullscreen-btn" type="button" class="btn btn-secondary btn-xs">Fullscreen</button>
-              </div>
-            </div>
-          </div>
-
           <div id="viewer-notice-bar" class="viewer-notice hidden"></div>
 
           <!-- Active Website File Chooser Prompt Banner -->
@@ -292,20 +242,11 @@
           <div class="viewer-workspace-body">
             <div id="viewer-stage-container" class="viewer-stage-container">
               <!-- Real Graphical Desktop noVNC Stage -->
-              <div id="viewer-novnc-stage" class="viewer-novnc-stage hidden">
+              <div id="viewer-novnc-stage" class="viewer-novnc-stage">
                 <div id="novnc-screen" class="novnc-screen"></div>
                 <div id="novnc-waiting-overlay" class="viewer-waiting">
                   <div class="spinner"></div>
                   <p>Connecting noVNC to real X11 Chromium desktop...</p>
-                </div>
-              </div>
-
-              <!-- CDP Canvas Fallback Stage -->
-              <div id="viewer-canvas-stage" class="viewer-stage hidden">
-                <canvas id="viewer-canvas" tabindex="0"></canvas>
-                <div id="viewer-waiting-overlay" class="viewer-waiting">
-                  <div class="spinner"></div>
-                  <p>Establishing encrypted frame stream from Chromium...</p>
                 </div>
               </div>
 

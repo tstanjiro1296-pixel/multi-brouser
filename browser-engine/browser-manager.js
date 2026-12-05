@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import db from '../database/database.js';
 import { DEFAULT_BROWSER_CONFIG } from '../config/browser-config.js';
 import profileManager from './profile-manager.js';
-import { launchIsolatedChromium, validateProxyConfig } from './chromium-launcher.js';
-import { BrowserSession } from './session-manager.js';
+import { validateProxyConfig } from './chromium-launcher.js';
 import { DesktopBrowserSession } from './desktop-launcher.js';
 import {
   getDefaultChromiumExecutable,
@@ -15,7 +14,7 @@ import resourceMonitor from './resource-monitor.js';
 
 export class BrowserManager {
   constructor() {
-    this.sessions = new Map(); // browserId -> BrowserSession | DesktopBrowserSession
+    this.sessions = new Map(); // browserId -> DesktopBrowserSession
     this.io = null;
     this.startingLocks = new Set();
   }
@@ -115,7 +114,7 @@ export class BrowserManager {
       }
     }
 
-    const requestedDisplayMode = caps.desktopNovncSupported ? 'desktop_novnc' : 'cdp_stream';
+    const requestedDisplayMode = 'desktop_novnc';
 
     const browserInput = {
       id,
@@ -205,83 +204,47 @@ export class BrowserManager {
       profileManager.cleanStaleLocks(browserId);
 
       const caps = getDisplayCapabilities();
-      const useDesktopNoVnc = caps.desktopNovncSupported;
-
-      if (useDesktopNoVnc) {
-        const desktopSession = new DesktopBrowserSession({
-          browser,
-          paths,
-          io: this.io,
-          onClose: (closedId) => {
-            this.sessions.delete(closedId);
-            db.updateBrowser(closedId, { status: 'stopped', pid: null, x_display: '', vnc_port: null });
-            this.io?.emit('browser:status', { id: closedId, status: 'stopped', pid: null });
-          }
-        });
-
-        const info = await desktopSession.start();
-        const updated = db.updateBrowser(browserId, {
-          status: 'running',
-          pid: info.mainPid,
-          chromium_version: info.chromiumVersion,
-          executable_path: info.executablePath,
-          display_mode: 'desktop_novnc',
-          x_display: info.xDisplay,
-          vnc_port: info.vncPort,
-          current_url: browser.home_url || 'https://www.google.com',
-          last_activity_at: new Date().toISOString()
-        });
-        desktopSession.browser = updated;
-        this.sessions.set(browserId, desktopSession);
-
-        db.addAuditLog({
-          userId: user?.id || browser.owner_id,
-          browserId,
-          action: 'browser.start_desktop',
-          details: `Started real graphical Chromium on ${info.xDisplay} (VNC ${info.vncPort}, PID ${info.mainPid})`
-        });
-
-        const enriched = this.enrichBrowser(updated);
-        this.io?.emit('browser:status', enriched);
-        return enriched;
+      if (!caps.desktopNovncSupported) {
+        const missing = ['xvfb', 'x11vnc', 'openbox'].filter((k) => !caps[k]);
+        throw new Error(
+          `Real Chromium GUI requires Linux X11 desktop components (${missing.join(', ') || 'Xvfb, x11vnc, openbox'}). Install missing system packages or deploy via Docker.`
+        );
       }
 
-      // Fallback CDP stream mode (when Xvfb/x11vnc is unavailable, e.g. native Windows host)
-      const { context, mainPid, chromiumVersion } = await launchIsolatedChromium(browser, paths);
-
-      const updated = db.updateBrowser(browserId, {
-        status: 'running',
-        pid: mainPid,
-        chromium_version: chromiumVersion,
-        display_mode: 'cdp_stream',
-        x_display: '',
-        vnc_port: null,
-        last_activity_at: new Date().toISOString()
-      });
-
-      const session = new BrowserSession({
-        browser: updated,
-        context,
+      const desktopSession = new DesktopBrowserSession({
+        browser,
         paths,
         io: this.io,
         onClose: (closedId) => {
           this.sessions.delete(closedId);
-          db.updateBrowser(closedId, { status: 'stopped', pid: null });
+          db.updateBrowser(closedId, { status: 'stopped', pid: null, x_display: '', vnc_port: null });
           this.io?.emit('browser:status', { id: closedId, status: 'stopped', pid: null });
         }
       });
 
-      this.sessions.set(browserId, session);
-      await session.init();
+      const info = await desktopSession.start();
+      const updated = db.updateBrowser(browserId, {
+        status: 'running',
+        pid: info.mainPid,
+        chromium_version: info.chromiumVersion,
+        executable_path: info.executablePath,
+        display_mode: 'desktop_novnc',
+        x_display: info.xDisplay,
+        vnc_port: info.vncPort,
+        current_url: browser.home_url || 'https://www.google.com',
+        last_activity_at: new Date().toISOString()
+      });
+      desktopSession.browser = updated;
+      this.sessions.set(browserId, desktopSession);
 
       db.addAuditLog({
         userId: user?.id || browser.owner_id,
         browserId,
-        action: 'browser.start',
-        details: `Started ${browser.name} (PID ${mainPid || 'unknown'})`
+        action: 'browser.start_desktop',
+        details: `Started real graphical Chromium on ${info.xDisplay} (VNC ${info.vncPort}, PID ${info.mainPid})`
       });
 
-      const enriched = this.enrichBrowser(db.getBrowserById(browserId));
+      const enriched = this.enrichBrowser(updated);
       this.io?.emit('browser:status', enriched);
       return enriched;
     } catch (err) {
@@ -359,9 +322,8 @@ export class BrowserManager {
         updates.executable_path = '';
       }
     }
-    if (patch.display_mode === 'desktop_novnc' || patch.display_mode === 'cdp_stream') {
-      const caps = getDisplayCapabilities();
-      updates.display_mode = caps.desktopNovncSupported ? 'desktop_novnc' : patch.display_mode;
+    if (patch.display_mode !== undefined) {
+      updates.display_mode = 'desktop_novnc';
     }
     if (patch.resolution !== undefined || patch.screen_width !== undefined || patch.screen_height !== undefined) {
       Object.assign(updates, this.#parseResolution(patch.resolution, patch.screen_width, patch.screen_height));

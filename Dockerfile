@@ -9,21 +9,29 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
-# Install X11 / noVNC desktop stack, native build fallback tools, and tini
+# Install all requested X11 / noVNC desktop packages, fonts, and system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    curl \
+    procps \
     python3 \
     make \
     g++ \
     xvfb \
     x11vnc \
     openbox \
+    x11-utils \
+    x11-xserver-utils \
+    novnc \
+    websockify \
+    dbus \
     dbus-x11 \
-    procps \
+    fonts-liberation \
+    fonts-dejavu \
     tini \
     && rm -rf /var/lib/apt/lists/*
 
-# Create non-root user so browser processes and web server never run as root
+# Create non-root user so browser processes and web server run safely
 RUN groupadd -g 1001 ghost && useradd -u 1001 -g ghost -m -s /bin/bash ghost
 
 # Copy package manifests and lockfile, install production dependencies, and install Chromium with full Linux deps

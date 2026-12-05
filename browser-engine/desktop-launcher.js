@@ -301,6 +301,7 @@ export class DesktopBrowserSession {
         env: xEnv,
         stdio: 'ignore'
       });
+      await new Promise((r) => setTimeout(r, 200));
 
       // 3. Prepare Chromium preferences while keeping imported bookmarks/history/cookies
       configureChromiumPreferences(this.paths);
@@ -319,7 +320,12 @@ export class DesktopBrowserSession {
         '--disable-dev-shm-usage',
         '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding',
+        '--disable-blink-features=AutomationControlled',
         '--disable-features=Translate',
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-webgl',
+        '--enable-unsafe-swiftshader',
         `--force-device-scale-factor=${scale}`,
         `--lang=${this.browser.language || 'en-US'}`
       ];
@@ -491,6 +497,31 @@ export class DesktopBrowserSession {
         multiple: fileChooser.isMultiple(),
         pageUrl: page.url() || ''
       });
+    });
+
+    page.on('response', (response) => {
+      try {
+        if (!response.request().isNavigationRequest() || response.frame() !== page.mainFrame()) return;
+        const status = response.status();
+        const headers = response.headers();
+        const isCfChallenge =
+          headers['cf-mitigated'] === 'challenge' ||
+          ((status === 403 || status === 429 || status === 503) &&
+            String(headers.server || '').toLowerCase().includes('cloudflare'));
+        if (isCfChallenge) {
+          this.io?.to(this.getRoomName()).emit('viewer:notice', {
+            browserId: this.browser.id,
+            message: `Destination website triggered a security verification check (HTTP ${status}). Interact directly inside the Chromium window to verify—access is controlled by the destination site and may restrict cloud hosting IPs.`
+          });
+        } else if (status === 403 || status === 429) {
+          this.io?.to(this.getRoomName()).emit('viewer:notice', {
+            browserId: this.browser.id,
+            message: `Destination website returned HTTP ${status}. The target site may restrict automated traffic or cloud server IPs.`
+          });
+        }
+      } catch {
+        // Ignore transient response inspection errors
+      }
     });
 
     page.on('close', () => {

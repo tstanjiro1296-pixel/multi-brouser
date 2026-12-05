@@ -52,6 +52,7 @@ class DatabaseManager {
         this.db.exec(`ALTER TABLE browsers ADD COLUMN ${col} ${def}`);
       }
     }
+    this.db.prepare(`UPDATE browsers SET display_mode = 'desktop_novnc' WHERE display_mode != 'desktop_novnc'`).run();
   }
 
   #seedDefaults() {
